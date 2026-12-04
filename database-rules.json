@@ -29,14 +29,30 @@
         "$player": {
           ".write": true,
           ".validate": "newData.hasChildren(['name', 'hp', 'hpMax', 'energy', 'db', 'stun'])",
-          "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
-          "hp": { ".validate": "newData.isNumber()" },
-          "hpMax": { ".validate": "newData.isNumber()" },
-          "energy": { ".validate": "newData.isNumber()" },
-          "db": { ".validate": "newData.isNumber()" },
-          "stun": { ".validate": "newData.isNumber()" },
-          "updatedAt": { ".validate": "newData.isNumber()" },
-          "$other": { ".validate": false }
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "hp": {
+            ".validate": "newData.isNumber()"
+          },
+          "hpMax": {
+            ".validate": "newData.isNumber()"
+          },
+          "energy": {
+            ".validate": "newData.isNumber()"
+          },
+          "db": {
+            ".validate": "newData.isNumber()"
+          },
+          "stun": {
+            ".validate": "newData.isNumber()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
         }
       }
     },
@@ -46,14 +62,53 @@
         "$enemy": {
           ".write": true,
           ".validate": "newData.hasChildren(['name', 'hp', 'hpMax', 'daze', 'dazeMax'])",
-          "name": { ".validate": "newData.isString() && newData.val().length <= 40" },
-          "hp": { ".validate": "newData.isNumber()" },
-          "hpMax": { ".validate": "newData.isNumber()" },
-          "daze": { ".validate": "newData.isNumber()" },
-          "dazeMax": { ".validate": "newData.isNumber()" },
-          "createdAt": { ".validate": "newData.isNumber()" },
-          "updatedAt": { ".validate": "newData.isNumber()" },
-          "$other": { ".validate": false }
+          "name": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "hp": {
+            ".validate": "newData.isNumber()"
+          },
+          "hpMax": {
+            ".validate": "newData.isNumber()"
+          },
+          "daze": {
+            ".validate": "newData.isNumber()"
+          },
+          "dazeMax": {
+            ".validate": "newData.isNumber()"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "turns": {
+      "$room": {
+        ".read": true,
+        ".write": true,
+        "round": {
+          ".validate": "newData.isNumber()"
+        },
+        "current": {
+          ".validate": "newData.isString() && newData.val().length <= 100"
+        },
+        "show": {
+          ".validate": "newData.isBoolean()"
+        },
+        "init": {
+          "$combatant": {
+            ".validate": "newData.isNumber()"
+          }
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }

@@ -69,6 +69,32 @@
   .addform input { padding: 10px; }
   .addform label { font-size: 13px; color: var(--muted); }
   .addform .primary { margin-top: 0; background: var(--enemy); }
+
+  /* Initiative */
+  .init-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .round { font-weight: 700; font-size: 18px; }
+  .init-ctl { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; margin-bottom: 10px; }
+  .init-ctl .next { background: var(--en); font-weight: 600; }
+  .order { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .order li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+              background: var(--btn); border: 2px solid transparent; }
+  .order li.now { border-color: var(--en); background: #1f2c40; }
+  .order li.down { opacity: .45; }
+  .order li.me { font-weight: 700; }
+  .order .iv { min-width: 40px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+               background: var(--card); border-radius: 8px; padding: 4px 0; }
+  .order button.iv { color: var(--text); }
+  .order .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .order .tag { font-size: 12px; color: var(--enemy); }
+  .order .go { background: none; color: var(--muted); padding: 4px 6px; font-size: 13px; }
+  .unrolled { margin-top: 10px; }
+  .unrolled button { background: var(--btn); padding: 6px 10px; font-size: 14px; margin: 0 6px 6px 0; }
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .toggle input { width: auto; }
+  .yourturn { background: var(--en); color: #fff; font-weight: 700; text-align: center;
+              border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .myinit { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .myinit button { padding: 8px 14px; }
 </style>
 </head>
 <body>
@@ -90,6 +116,18 @@
     <div><div class="name" id="pname"></div><div class="muted">Room <span id="proom"></span></div></div>
     <button class="ghost" id="leave">Switch</button>
   </header>
+
+  <div class="stat" id="p-init">
+    <div id="p-yourturn" class="yourturn" hidden>Your turn!</div>
+    <div class="myinit">
+      <span class="label">Initiative</span>
+      <button id="p-init-btn">Enter roll</button>
+    </div>
+    <div id="p-order-wrap" hidden>
+      <div class="muted" style="margin:10px 0 6px">Round <span id="p-round"></span></div>
+      <ol class="order" id="p-order"></ol>
+    </div>
+  </div>
 
   <div class="stat" data-stat="hp">
     <div class="row"><span class="label">HP</span><span class="val" data-val title="Tap to set"></span></div>
@@ -117,6 +155,21 @@
     <div><div class="name">GM view</div><div class="muted">Room <span id="groom"></span></div></div>
     <button class="ghost" id="gm-leave">Exit</button>
   </header>
+
+  <h2>Initiative</h2>
+  <div class="card" style="margin-bottom:12px">
+    <div class="init-bar">
+      <span class="round">Round <span id="g-round">1</span></span>
+      <label class="toggle"><input type="checkbox" id="g-show"> Players see order</label>
+    </div>
+    <div class="init-ctl">
+      <button id="g-prev">◀ Prev</button>
+      <button id="g-next" class="next">Next turn ▶</button>
+    </div>
+    <ol class="order" id="g-order"></ol>
+    <div class="unrolled" id="g-unrolled"></div>
+    <button class="link" id="g-newcombat">New combat (clear all rolls)</button>
+  </div>
 
   <h2>Players</h2>
   <div class="grid" id="gm-players"><p class="muted">Waiting for players to join…</p></div>
@@ -162,6 +215,7 @@
   };
   const ROOT = "vitals";        // player cards
   const ENEMY_ROOT = "enemies"; // GM-only enemy cards
+  const TURN_ROOT = "turns";    // initiative rolls, round and whose turn it is
   // =================================
 
   const db = getDatabase(initializeApp(firebaseConfig));
@@ -187,6 +241,35 @@
 
   let unsubs = [];
   const stopAll = () => { unsubs.forEach((f) => f()); unsubs = []; };
+
+  // ---------- Initiative (shared) ----------
+  // Each combatant's key in turns/{room}/init is "p_<player id>" or "e_<enemy id>".
+  // Highest roll goes first; ties go to players, then alphabetical.
+  function buildOrder(players, enemies, turns) {
+    const init = turns?.init || {};
+    const all = [
+      ...Object.entries(players || {}).filter(([, p]) => p?.name)
+        .map(([id, p]) => ({ key: "p_" + id, id, kind: "player", name: p.name, down: p.hp <= 0 })),
+      ...Object.entries(enemies || {}).filter(([, e]) => e?.name)
+        .map(([id, e]) => ({ key: "e_" + id, id, kind: "enemy", name: e.name, down: e.hp <= 0 })),
+    ];
+    const rolled = all.filter((c) => typeof init[c.key] === "number")
+      .map((c) => ({ ...c, init: init[c.key] }))
+      .sort((a, b) => b.init - a.init || (a.kind === b.kind ? 0 : a.kind === "player" ? -1 : 1) || a.name.localeCompare(b.name));
+    const unrolled = all.filter((c) => typeof init[c.key] !== "number");
+    return { rolled, unrolled };
+  }
+
+  function orderItems(rolled, current, { gm = false, meKey = "" } = {}) {
+    return rolled.map((c) => {
+      const cls = [c.key === current ? "now" : "", c.down ? "down" : "", c.key === meKey ? "me" : ""].join(" ");
+      const iv = gm ? `<button class="iv" data-iact="setinit" data-key="${c.key}">${c.init}</button>`
+                    : `<span class="iv">${c.init}</span>`;
+      const tag = c.kind === "enemy" ? ` <span class="tag">enemy</span>` : "";
+      const go = gm && c.key !== current ? `<button class="go" data-iact="goto" data-key="${c.key}">Set turn</button>` : "";
+      return `<li class="${cls}">${iv}<span class="nm">${esc(c.name)}${tag}</span>${go}</li>`;
+    }).join("");
+  }
 
   // ---------- Join ----------
   function startJoin() {
@@ -278,11 +361,37 @@
       if (state.db > DB_MAX) { save({ db: DB_MAX }); return; }
       renderPlayer();
     }));
+    watchPlayerInit(room, name);
   }
   $("leave").onclick = () => { store.clear(); startJoin(); };
 
+  // Player's initiative: enter own roll, see whose turn it is (and the order if the GM allows it)
+  let pRoom = "", pKey = "", pPlayers = {}, pEnemies = {}, pTurns = {};
+  function renderPlayerInit() {
+    const mine = pTurns?.init?.[pKey];
+    $("p-init-btn").textContent = typeof mine === "number" ? `${mine}  ·  change` : "Enter roll";
+    $("p-yourturn").hidden = pTurns?.current !== pKey;
+    const show = pTurns?.show !== false;
+    const { rolled } = buildOrder(pPlayers, pEnemies, pTurns);
+    $("p-order-wrap").hidden = !show || !rolled.length;
+    $("p-round").textContent = pTurns?.round || 1;
+    $("p-order").innerHTML = orderItems(rolled, pTurns?.current, { meKey: pKey });
+  }
+  $("p-init-btn").onclick = () => {
+    const v = askNum("Your initiative roll:", pTurns?.init?.[pKey] ?? "");
+    if (v != null) set(dbRef(db, `${TURN_ROOT}/${pRoom}/init/${pKey}`), v).catch(fail);
+  };
+  function watchPlayerInit(room, name) {
+    pRoom = slug(room); pKey = "p_" + slug(name);
+    pPlayers = {}; pEnemies = {}; pTurns = {};
+    unsubs.push(onValue(dbRef(db, `${ROOT}/${pRoom}`), (s) => { pPlayers = s.val() || {}; renderPlayerInit(); }, () => {}));
+    unsubs.push(onValue(dbRef(db, `${ENEMY_ROOT}/${pRoom}`), (s) => { pEnemies = s.val() || {}; renderPlayerInit(); }, () => {}));
+    unsubs.push(onValue(dbRef(db, `${TURN_ROOT}/${pRoom}`), (s) => { pTurns = s.val() || {}; renderPlayerInit(); },
+      (err) => { $("p-init-btn").textContent = "Unavailable"; console.error(err); }));
+  }
+
   // ---------- GM ----------
-  let gmRoom = "", gmPlayers = {}, gmEnemies = {};
+  let gmRoom = "", gmPlayers = {}, gmEnemies = {}, gmTurns = {};
   $("e-hp").value = DEFAULT_ENEMY_HP;
   $("e-daze").value = DEFAULT_DAZE_CAP;
 
@@ -333,6 +442,59 @@
     }).join("") : `<p class="muted">No enemies yet.</p>`;
   }
 
+  function renderInitGM() {
+    const { rolled, unrolled } = buildOrder(gmPlayers, gmEnemies, gmTurns);
+    $("g-round").textContent = gmTurns.round || 1;
+    $("g-show").checked = gmTurns.show !== false;
+    $("g-order").innerHTML = rolled.length ? orderItems(rolled, gmTurns.current, { gm: true })
+      : `<p class="muted">No rolls yet. Players enter theirs on their phones; tap a name below to enter one.</p>`;
+    $("g-unrolled").innerHTML = unrolled.length
+      ? `<div class="muted" style="margin-bottom:6px">Not rolled yet (tap to enter):</div>` +
+        unrolled.map((c) => `<button data-iact="setinit" data-key="${c.key}">${esc(c.name)}${c.kind === "enemy" ? " ·  enemy" : ""}</button>`).join("")
+      : "";
+  }
+
+  const turnsRef = (path = "") => dbRef(db, `${TURN_ROOT}/${gmRoom}${path}`);
+
+  function step(dir) {
+    const { rolled } = buildOrder(gmPlayers, gmEnemies, gmTurns);
+    if (!rolled.length) return alert("Nobody has an initiative roll yet.");
+    let round = gmTurns.round || 1;
+    let i = rolled.findIndex((c) => c.key === gmTurns.current);
+    if (i === -1) i = dir > 0 ? 0 : rolled.length - 1;
+    else {
+      i += dir;
+      if (i >= rolled.length) { i = 0; round += 1; }
+      if (i < 0) { i = rolled.length - 1; round = Math.max(1, round - 1); }
+    }
+    update(turnsRef(), { current: rolled[i].key, round }).catch(fail);
+  }
+  $("g-next").onclick = () => step(1);
+  $("g-prev").onclick = () => step(-1);
+  $("g-show").onchange = () => update(turnsRef(), { show: $("g-show").checked }).catch(fail);
+  $("g-newcombat").onclick = () => {
+    if (!confirm("Clear everyone's initiative and start at round 1?")) return;
+    set(turnsRef(), { round: 1, current: "", show: gmTurns.show !== false }).catch(fail);
+  };
+
+  // Initiative clicks: set a roll, or jump the turn to someone
+  $("gm").addEventListener("click", (ev) => {
+    const el = ev.target.closest("[data-iact]");
+    if (!el) return;
+    const key = el.dataset.key;
+    if (el.dataset.iact === "goto") {
+      update(turnsRef(), { current: key, round: gmTurns.round || 1 }).catch(fail);
+    } else if (el.dataset.iact === "setinit") {
+      const { rolled, unrolled } = buildOrder(gmPlayers, gmEnemies, gmTurns);
+      const c = [...rolled, ...unrolled].find((x) => x.key === key);
+      const raw = prompt(`Initiative for ${c?.name ?? "combatant"} (leave blank to clear):`, gmTurns?.init?.[key] ?? "");
+      if (raw === null) return;
+      const r = turnsRef(`/init/${key}`);
+      if (raw.trim() === "") remove(r).catch(fail);
+      else { const v = parseInt(raw, 10); if (!Number.isNaN(v)) set(r, v).catch(fail); }
+    }
+  });
+
   // One click handler for every GM button
   $("gm").addEventListener("click", (ev) => {
     const el = ev.target.closest("[data-act]");
@@ -354,7 +516,10 @@
       const v = askNum(stat === "hpMax" ? `Max HP for ${item.name}:` : `Daze cap for ${item.name}:`, item[stat]);
       if (v != null && v >= 1) write({ [stat]: v, [cur]: Math.min(item[cur], v) });
     } else if (act === "del") {
-      if (confirm(kind === "player" ? `Remove ${item.name} from the room?` : `Remove ${item.name}?`)) remove(r).catch(fail);
+      if (confirm(kind === "player" ? `Remove ${item.name} from the room?` : `Remove ${item.name}?`)) {
+        remove(r).catch(fail);
+        remove(turnsRef(`/init/${kind === "player" ? "p_" : "e_"}${id}`)).catch(() => {});
+      }
     }
   });
 
@@ -375,8 +540,11 @@
     gmRoom = slug(room);
     $("groom").textContent = room.toUpperCase();
     show("gm");
-    unsubs.push(onValue(dbRef(db, `${ROOT}/${gmRoom}`), (s) => { gmPlayers = s.val() || {}; renderPlayersGM(); }));
-    unsubs.push(onValue(dbRef(db, `${ENEMY_ROOT}/${gmRoom}`), (s) => { gmEnemies = s.val() || {}; renderEnemiesGM(); },
+    gmTurns = {};
+    unsubs.push(onValue(dbRef(db, `${ROOT}/${gmRoom}`), (s) => { gmPlayers = s.val() || {}; renderPlayersGM(); renderInitGM(); }));
+    unsubs.push(onValue(dbRef(db, `${TURN_ROOT}/${gmRoom}`), (s) => { gmTurns = s.val() || {}; renderInitGM(); },
+      (err) => { $("g-order").innerHTML = `<p class="muted">Can't load initiative: ${esc(err.message)}. Check the database rules.</p>`; }));
+    unsubs.push(onValue(dbRef(db, `${ENEMY_ROOT}/${gmRoom}`), (s) => { gmEnemies = s.val() || {}; renderEnemiesGM(); renderInitGM(); },
       (err) => { $("gm-enemies").innerHTML = `<p class="muted">Can't load enemies: ${esc(err.message)}. Check the database rules.</p>`; }));
   }
   $("gm-leave").onclick = startJoin;
