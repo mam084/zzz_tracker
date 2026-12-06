@@ -8,7 +8,7 @@
   :root {
     --bg: #14161c; --card: #1e222b; --line: #2c313c; --btn: #2a2f3a; --btn-press: #353b48;
     --text: #eef0f4; --muted: #9aa1ad;
-    --hp: #e5484d; --en: #3e9bff; --db: #f5a524; --stun: #a77bf3; --enemy: #ff6b6b;
+    --hp: #e5484d; --en: #3e9bff; --db: #f5a524; --stun: #a77bf3; --enemy: #ff6b6b; --shield: #5fd4c4;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
@@ -49,6 +49,13 @@
   [data-stat="hp"] .bar i { background: var(--hp); }   [data-stat="hp"] .val { color: var(--hp); }
   [data-stat="energy"] .bar i { background: var(--en); } [data-stat="energy"] .val { color: var(--en); }
   [data-stat="db"] .bar i { background: var(--db); }   [data-stat="db"] .val { color: var(--db); }
+  [data-stat="shield"] .val { color: var(--shield); }
+  [data-stat="shield"] .btns { margin-top: 12px; }
+  .shieldc { color: var(--shield); }
+  .foe { margin-bottom: 10px; }
+  .foe.down { opacity: .45; }
+  .foe .row { font-size: 15px; }
+  .foe .bar { height: 8px; margin: 4px 0 0; }
 
   /* GM view */
   .grid { display: grid; gap: 12px; }
@@ -136,6 +143,11 @@
     <label class="max">Max HP <input id="hpmax" type="number" inputmode="numeric" min="1"></label>
   </div>
 
+  <div class="stat" data-stat="shield">
+    <div class="row"><span class="label">Shield</span><span class="val" data-val title="Tap to set"></span></div>
+    <div class="btns"></div>
+  </div>
+
   <div class="stat" data-stat="energy">
     <div class="row"><span class="label">Energy</span><span class="val" data-val title="Tap to set"></span></div>
     <div class="bar"><i></i></div>
@@ -146,6 +158,11 @@
     <div class="row"><span class="label">Decibels</span><span class="val" data-val title="Tap to set"></span></div>
     <div class="bar"><i></i></div>
     <div class="btns"></div>
+  </div>
+
+  <div class="stat" id="p-foes" hidden>
+    <div class="label" style="margin-bottom:10px">Enemy daze</div>
+    <div id="p-foes-list"></div>
   </div>
 </section>
 
@@ -209,6 +226,7 @@
   const STEPS = {
     hp:     [-10, -5, -1, +1, +5, +10],
     energy: [-1, +1],
+    shield: [-10, -5, -1, +1, +5, +10],
     db:     [-10, -5, -2, -1, +1, +2, +5, +10],
     daze:   [-10, -7, -5, -1, +1, +5, +7, +10],   // GM controls for enemy daze
     enemyHp: [-10, -5, -1, +1, +5, +10], // GM controls for enemy HP
@@ -292,9 +310,9 @@
 
   // ---------- Player ----------
   let ref = null, state = null;
-  const maxFor = (stat) => ({ hp: state.hpMax, energy: ENERGY_MAX, db: DB_MAX }[stat]);
+  const maxFor = (stat) => ({ hp: state.hpMax, energy: ENERGY_MAX, db: DB_MAX, shield: Infinity }[stat]);
 
-  for (const stat of ["hp", "energy", "db"]) {
+  for (const stat of ["hp", "shield", "energy", "db"]) {
     const box = document.querySelector(`#player [data-stat="${stat}"] .btns`);
     if (STEPS[stat].length > 6) box.classList.add("wide");
     for (const d of STEPS[stat]) {
@@ -324,12 +342,14 @@
 
   function setStat(stat, v, max) {
     const el = document.querySelector(`#player [data-stat="${stat}"]`);
-    el.querySelector("[data-val]").textContent = `${v} / ${max}`;
-    el.querySelector(".bar i").style.width = `${pct(v, max)}%`;
+    el.querySelector("[data-val]").textContent = max == null ? v : `${v} / ${max}`;
+    const bar = el.querySelector(".bar i");
+    if (bar) bar.style.width = `${pct(v, max)}%`;
   }
 
   function renderPlayer() {
     setStat("hp", state.hp, state.hpMax);
+    setStat("shield", state.shield || 0, null);
     setStat("energy", state.energy, ENERGY_MAX);
     setStat("db", state.db, DB_MAX);
     if (document.activeElement !== $("hpmax")) $("hpmax").value = state.hpMax;
@@ -353,7 +373,7 @@
         }
         loaded = true;
         set(ref, { name, hp: DEFAULT_HP_MAX, hpMax: DEFAULT_HP_MAX, energy: ENERGY_MAX,
-                   db: 0, stun: 0, updatedAt: serverTimestamp() }).catch(fail);
+                   db: 0, stun: 0, shield: 0, updatedAt: serverTimestamp() }).catch(fail);
         return;
       }
       loaded = true;
@@ -377,6 +397,15 @@
     $("p-round").textContent = pTurns?.round || 1;
     $("p-order").innerHTML = orderItems(rolled, pTurns?.current, { meKey: pKey });
   }
+  function renderPlayerFoes() {
+    const list = Object.values(pEnemies || {}).filter((e) => e?.name)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    $("p-foes").hidden = !list.length;
+    $("p-foes-list").innerHTML = list.map((e) => `<div class="foe${e.hp <= 0 ? " down" : ""}">
+        <div class="row"><span>${esc(e.name)}</span><b class="stunc">${e.daze} / ${e.dazeMax}</b></div>
+        <div class="bar stn"><i style="width:${pct(e.daze, e.dazeMax)}%"></i></div>
+      </div>`).join("");
+  }
   $("p-init-btn").onclick = () => {
     const v = askNum("Your initiative roll:", pTurns?.init?.[pKey] ?? "");
     if (v != null) set(dbRef(db, `${TURN_ROOT}/${pRoom}/init/${pKey}`), v).catch(fail);
@@ -385,7 +414,7 @@
     pRoom = slug(room); pKey = "p_" + slug(name);
     pPlayers = {}; pEnemies = {}; pTurns = {};
     unsubs.push(onValue(dbRef(db, `${ROOT}/${pRoom}`), (s) => { pPlayers = s.val() || {}; renderPlayerInit(); }, () => {}));
-    unsubs.push(onValue(dbRef(db, `${ENEMY_ROOT}/${pRoom}`), (s) => { pEnemies = s.val() || {}; renderPlayerInit(); }, () => {}));
+    unsubs.push(onValue(dbRef(db, `${ENEMY_ROOT}/${pRoom}`), (s) => { pEnemies = s.val() || {}; renderPlayerInit(); renderPlayerFoes(); }, () => {}));
     unsubs.push(onValue(dbRef(db, `${TURN_ROOT}/${pRoom}`), (s) => { pTurns = s.val() || {}; renderPlayerInit(); },
       (err) => { $("p-init-btn").textContent = "Unavailable"; console.error(err); }));
   }
@@ -410,6 +439,7 @@
       return `<div class="card">
         <div class="row"><span class="name">${esc(p.name)}</span>${btn({ kind: "player", id, act: "del" }, "✕", "x")}</div>
         ${mini("HP", p.hp, p.hpMax, "hp")}
+        <div class="mini"><div class="row"><span>Shield</span><b class="shieldc">${p.shield || 0}</b></div></div>
         ${mini("Energy", p.energy, ENERGY_MAX, "en")}
         ${mini("Decibels", p.db, DB_MAX, "dbc")}
       </div>`;

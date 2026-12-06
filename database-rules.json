@@ -50,6 +50,9 @@
           "updatedAt": {
             ".validate": "newData.isNumber()"
           },
+          "shield": {
+            ".validate": "newData.isNumber()"
+          },
           "$other": {
             ".validate": false
           }
